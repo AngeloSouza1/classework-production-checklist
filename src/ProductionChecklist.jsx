@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 const STORAGE_KEY = "classework-production-checklist-v1";
 const CUSTOM_ITEMS_KEY = "classework-production-checklist-custom-v1";
+const CUSTOM_CARDS_KEY = "classework-production-checklist-cards-v1";
 const CATEGORY_ICONS = { "Acesso e segurança": "🔐", Servidores: "🖥️", Comunicação: "💬", Produtividade: "📋", Integrações: "🔌", "Sr. Atarefado": "🤖", Segurança: "🛡️", Administração: "📊", Produção: "🚀" };
 
 const ITEMS = [
@@ -36,13 +37,17 @@ function loadState() {
 export default function ProductionChecklist() {
   const [statuses, setStatuses] = useState(loadState);
   const [customItems, setCustomItems] = useState(() => { try { return JSON.parse(localStorage.getItem(CUSTOM_ITEMS_KEY) || "[]"); } catch { return []; } });
+  const [customCards, setCustomCards] = useState(() => { try { return JSON.parse(localStorage.getItem(CUSTOM_CARDS_KEY) || "[]"); } catch { return []; } });
   const [collapsedCategories, setCollapsedCategories] = useState(() => Object.fromEntries(Object.keys(CATEGORY_ICONS).map((category) => [category, true])));
   const [showAdd, setShowAdd] = useState(false);
+  const [showAddCard, setShowAddCard] = useState(false);
+  const [newCard, setNewCard] = useState({ label: "", icon: "📌" });
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const allItems = [...ITEMS, ...customItems];
+  const categoryIcons = { ...CATEGORY_ICONS, ...Object.fromEntries(customCards.map((card) => [card.label, card.icon])) };
   const groups = useMemo(() => allItems.reduce((result, item) => {
     if (filter !== "all" && (statuses[item.id] || "pending") !== filter) return result;
     if (search && !`${item.category} ${item.label}`.toLowerCase().includes(search.toLowerCase())) return result;
@@ -66,7 +71,9 @@ export default function ProductionChecklist() {
     setStatuses({});
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(CUSTOM_ITEMS_KEY);
+    localStorage.removeItem(CUSTOM_CARDS_KEY);
     setCustomItems([]);
+    setCustomCards([]);
   }
 
   function addItem(event) {
@@ -79,6 +86,18 @@ export default function ProductionChecklist() {
     localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(next));
     setNewItem({ label: "", category: "Produção", icon: "✅" });
     setShowAdd(false);
+  }
+
+  function addCard(event) {
+    event.preventDefault();
+    const label = newCard.label.trim();
+    if (!label || categoryIcons[label]) return;
+    const next = [...customCards, { id: `card-${Date.now()}`, label, icon: newCard.icon }];
+    setCustomCards(next);
+    localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(next));
+    setCollapsedCategories((current) => ({ ...current, [label]: true }));
+    setNewCard({ label: "", icon: "📌" });
+    setShowAddCard(false);
   }
 
   function toggleTheme() {
@@ -107,10 +126,11 @@ export default function ProductionChecklist() {
     </section>
     <section className="checklist-toolbar">
       <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar funcionalidade..." aria-label="Buscar funcionalidade" />
-      <div className="checklist-filters">{[["all", "Todos"], ["pending", "Pendentes"], ["validated", "Validados"], ["issue", "Corrigir"]].map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}<button className="add-item-button" onClick={() => setShowAdd(!showAdd)}>＋ Novo item</button></div>
+      <div className="checklist-filters">{[["all", "Todos"], ["pending", "Pendentes"], ["validated", "Validados"], ["issue", "Corrigir"]].map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}<button className="add-item-button" onClick={() => setShowAdd(!showAdd)}>＋ Novo item</button><button className="add-card-button" onClick={() => setShowAddCard(!showAddCard)}>＋ Novo card</button></div>
     </section>
     {showAdd && <form className="add-item-form" onSubmit={addItem}><input autoFocus value={newItem.label} onChange={(event) => setNewItem({ ...newItem, label: event.target.value })} placeholder="Nome do novo item" required /><select value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })}>{Object.keys(CATEGORY_ICONS).map((category) => <option key={category}>{category}</option>)}</select><input className="icon-input" value={newItem.icon} onChange={(event) => setNewItem({ ...newItem, icon: event.target.value.slice(0, 4) })} aria-label="Ícone" /><button type="submit">Adicionar</button></form>}
-    <div className="checklist-groups">{Object.entries(groups).map(([category, items]) => { const collapsed = collapsedCategories[category]; const validated = items.filter((item) => statuses[item.id] === "validated").length; const categoryProgress = Math.round((validated / items.length) * 100); return <section className={`checklist-group ${collapsed ? "collapsed" : ""}`} key={category}><button className="group-toggle" onClick={() => toggleCategory(category)} aria-expanded={!collapsed} aria-controls={`items-${category}`}><div className="group-heading"><h2><span>{CATEGORY_ICONS[category] || "📌"}</span>{category}</h2><div className="category-progress" aria-label={`${category}: ${validated} de ${items.length} validados`}><div className="category-progress-label"><span>{validated}/{items.length} validados</span><span>{categoryProgress}%</span></div><div className="category-progress-track"><div style={{ width: `${categoryProgress}%` }} /></div></div></div><span className="group-toggle-icon" aria-hidden="true">{collapsed ? "＋" : "−"}</span></button>{!collapsed && <div id={`items-${category}`}>{items.map((item) => { const status = statuses[item.id] || "pending"; return <article className={`checklist-item ${status}`} key={item.id}><div className="checklist-item-info"><span className="item-icon">{item.icon || CATEGORY_ICONS[item.category] || "📌"}</span><div><strong>{item.label}</strong><small>{status === "validated" ? "Fluxo aprovado em produção" : status === "issue" ? "Registrar correção necessária" : "Ainda não validado"}</small></div></div><div className="checklist-actions"><button className={status === "validated" ? "selected" : ""} onClick={() => update(item.id, status === "validated" ? "pending" : "validated")}>✓ Validado</button><button className={status === "issue" ? "selected issue-button" : ""} onClick={() => update(item.id, status === "issue" ? "pending" : "issue")}>! Corrigir</button><button className={status === "pending" ? "selected pending-button" : ""} onClick={() => update(item.id, "pending")}>○ Pendente</button></div></article>; })}</div>}</section>; })}</div>
+    {showAddCard && <form className="add-item-form add-card-form" onSubmit={addCard}><input autoFocus value={newCard.label} onChange={(event) => setNewCard({ ...newCard, label: event.target.value })} placeholder="Nome do novo card" required /><input className="icon-input" value={newCard.icon} onChange={(event) => setNewCard({ ...newCard, icon: event.target.value.slice(0, 4) })} aria-label="Ícone do card" /><button type="submit">Adicionar card</button></form>}
+    <div className="checklist-groups">{Object.entries(groups).map(([category, items]) => { const collapsed = collapsedCategories[category]; const validated = items.filter((item) => statuses[item.id] === "validated").length; const categoryProgress = Math.round((validated / items.length) * 100); return <section className={`checklist-group ${collapsed ? "collapsed" : ""}`} key={category}><button className="group-toggle" onClick={() => toggleCategory(category)} aria-expanded={!collapsed} aria-controls={`items-${category}`}><div className="group-heading"><h2><span>{categoryIcons[category] || "📌"}</span>{category}</h2><div className="category-progress" aria-label={`${category}: ${validated} de ${items.length} validados`}><div className="category-progress-label"><span>{validated}/{items.length} validados</span><span>{categoryProgress}%</span></div><div className="category-progress-track"><div style={{ width: `${categoryProgress}%` }} /></div></div></div><span className="group-toggle-icon" aria-hidden="true">{collapsed ? "＋" : "−"}</span></button>{!collapsed && <div id={`items-${category}`}>{items.map((item) => { const status = statuses[item.id] || "pending"; return <article className={`checklist-item ${status}`} key={item.id}><div className="checklist-item-info"><span className="item-icon">{item.icon || categoryIcons[item.category] || "📌"}</span><div><strong>{item.label}</strong><small>{status === "validated" ? "Fluxo aprovado em produção" : status === "issue" ? "Registrar correção necessária" : "Ainda não validado"}</small></div></div><div className="checklist-actions"><button className={status === "validated" ? "selected" : ""} onClick={() => update(item.id, status === "validated" ? "pending" : "validated")}>✓ Validado</button><button className={status === "issue" ? "selected issue-button" : ""} onClick={() => update(item.id, status === "issue" ? "pending" : "issue")}>! Corrigir</button><button className={status === "pending" ? "selected pending-button" : ""} onClick={() => update(item.id, "pending")}>○ Pendente</button></div></article>; })}</div>}</section>; })}</div>
     {!Object.keys(groups).length && <p className="checklist-empty">Nenhum item encontrado.</p>}
   </main>;
 }
