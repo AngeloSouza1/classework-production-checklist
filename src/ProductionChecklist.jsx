@@ -33,6 +33,7 @@ function loadState() {
 
 export default function ProductionChecklist() {
   const [statuses, setStatuses] = useState(loadState);
+  const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const groups = useMemo(() => ITEMS.reduce((result, item) => {
@@ -59,14 +60,20 @@ export default function ProductionChecklist() {
     localStorage.removeItem(STORAGE_KEY);
   }
 
-  return <main className="production-checklist">
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    localStorage.setItem("classework-checklist-theme", next ? "dark" : "light");
+  }
+
+  return <main className={`production-checklist ${dark ? "dark" : ""}`}>
     <header className="checklist-hero">
       <div>
         <p className="eyebrow">HOMOLOGAÇÃO EM PRODUÇÃO</p>
         <h1>Checklist geral do Classework</h1>
         <p>Valide cada fluxo real da aplicação e registre o que foi aprovado ou precisa de correção.</p>
       </div>
-      <button className="checklist-reset" onClick={reset}>Limpar progresso</button>
+      <div className="checklist-header-actions"><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button></div>
     </header>
     <section className="checklist-progress" aria-label={`Progresso: ${progress}%`}>
       <div className="progress-top"><strong>{progress}% validado</strong><span>{counts.validated} de {ITEMS.length} itens aprovados</span></div>
