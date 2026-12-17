@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 
 const STORAGE_KEY = "classework-production-checklist-v1";
+const CUSTOM_ITEMS_KEY = "classework-production-checklist-custom-v1";
+const CATEGORY_ICONS = { "Acesso e segurança": "🔐", Servidores: "🖥️", Comunicação: "💬", Produtividade: "📋", Integrações: "🔌", "Sr. Atarefado": "🤖", Segurança: "🛡️", Administração: "📊", Produção: "🚀" };
 
 const ITEMS = [
-  { id: "auth", category: "Acesso e segurança", label: "Registrar, entrar e sair da conta" },
+  { id: "auth", category: "Acesso e segurança", icon: "🔑", label: "Registrar, entrar e sair da conta" },
   { id: "reset", category: "Acesso e segurança", label: "Recuperar e redefinir senha" },
   { id: "2fa", category: "Acesso e segurança", label: "Configurar, ativar e desativar 2FA" },
   { id: "servers", category: "Servidores", label: "Criar servidor, editar dados e convidar membros" },
@@ -33,20 +35,24 @@ function loadState() {
 
 export default function ProductionChecklist() {
   const [statuses, setStatuses] = useState(loadState);
+  const [customItems, setCustomItems] = useState(() => { try { return JSON.parse(localStorage.getItem(CUSTOM_ITEMS_KEY) || "[]"); } catch { return []; } });
+  const [showAdd, setShowAdd] = useState(false);
+  const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const groups = useMemo(() => ITEMS.reduce((result, item) => {
+  const allItems = [...ITEMS, ...customItems];
+  const groups = useMemo(() => allItems.reduce((result, item) => {
     if (filter !== "all" && (statuses[item.id] || "pending") !== filter) return result;
     if (search && !`${item.category} ${item.label}`.toLowerCase().includes(search.toLowerCase())) return result;
     (result[item.category] ||= []).push(item);
     return result;
-  }, {}), [filter, search, statuses]);
-  const counts = ITEMS.reduce((result, item) => {
+  }, {}), [filter, search, statuses, customItems]);
+  const counts = allItems.reduce((result, item) => {
     result[statuses[item.id] || "pending"] += 1;
     return result;
   }, { validated: 0, issue: 0, pending: 0 });
-  const progress = Math.round((counts.validated / ITEMS.length) * 100);
+  const progress = Math.round((counts.validated / allItems.length) * 100);
 
   function update(id, status) {
     const next = { ...statuses, [id]: status };
@@ -58,6 +64,20 @@ export default function ProductionChecklist() {
     if (!window.confirm("Limpar todas as marcações da homologação?")) return;
     setStatuses({});
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(CUSTOM_ITEMS_KEY);
+    setCustomItems([]);
+  }
+
+  function addItem(event) {
+    event.preventDefault();
+    const label = newItem.label.trim();
+    if (!label) return;
+    const item = { id: `custom-${Date.now()}`, ...newItem, label };
+    const next = [...customItems, item];
+    setCustomItems(next);
+    localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(next));
+    setNewItem({ label: "", category: "Produção", icon: "✅" });
+    setShowAdd(false);
   }
 
   function toggleTheme() {
@@ -82,9 +102,10 @@ export default function ProductionChecklist() {
     </section>
     <section className="checklist-toolbar">
       <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar funcionalidade..." aria-label="Buscar funcionalidade" />
-      <div className="checklist-filters">{[["all", "Todos"], ["pending", "Pendentes"], ["validated", "Validados"], ["issue", "Corrigir"]].map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}</div>
+      <div className="checklist-filters">{[["all", "Todos"], ["pending", "Pendentes"], ["validated", "Validados"], ["issue", "Corrigir"]].map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}<button className="add-item-button" onClick={() => setShowAdd(!showAdd)}>＋ Novo item</button></div>
     </section>
-    <div className="checklist-groups">{Object.entries(groups).map(([category, items]) => <section className="checklist-group" key={category}><h2>{category}</h2>{items.map((item) => { const status = statuses[item.id] || "pending"; return <article className={`checklist-item ${status}`} key={item.id}><div><strong>{item.label}</strong><small>{status === "validated" ? "Fluxo aprovado em produção" : status === "issue" ? "Registrar correção necessária" : "Ainda não validado"}</small></div><div className="checklist-actions"><button className={status === "validated" ? "selected" : ""} onClick={() => update(item.id, status === "validated" ? "pending" : "validated")}>✓ Validado</button><button className={status === "issue" ? "selected issue-button" : ""} onClick={() => update(item.id, status === "issue" ? "pending" : "issue")}>! Corrigir</button><button className={status === "pending" ? "selected pending-button" : ""} onClick={() => update(item.id, "pending")}>○ Pendente</button></div></article>; })}</section>)}</div>
+    {showAdd && <form className="add-item-form" onSubmit={addItem}><input autoFocus value={newItem.label} onChange={(event) => setNewItem({ ...newItem, label: event.target.value })} placeholder="Nome do novo item" required /><select value={newItem.category} onChange={(event) => setNewItem({ ...newItem, category: event.target.value })}>{Object.keys(CATEGORY_ICONS).map((category) => <option key={category}>{category}</option>)}</select><input className="icon-input" value={newItem.icon} onChange={(event) => setNewItem({ ...newItem, icon: event.target.value.slice(0, 4) })} aria-label="Ícone" /><button type="submit">Adicionar</button></form>}
+    <div className="checklist-groups">{Object.entries(groups).map(([category, items]) => <section className="checklist-group" key={category}><h2><span>{CATEGORY_ICONS[category] || "📌"}</span>{category}</h2>{items.map((item) => { const status = statuses[item.id] || "pending"; return <article className={`checklist-item ${status}`} key={item.id}><div className="checklist-item-info"><span className="item-icon">{item.icon || CATEGORY_ICONS[item.category] || "📌"}</span><div><strong>{item.label}</strong><small>{status === "validated" ? "Fluxo aprovado em produção" : status === "issue" ? "Registrar correção necessária" : "Ainda não validado"}</small></div></div><div className="checklist-actions"><button className={status === "validated" ? "selected" : ""} onClick={() => update(item.id, status === "validated" ? "pending" : "validated")}>✓ Validado</button><button className={status === "issue" ? "selected issue-button" : ""} onClick={() => update(item.id, status === "issue" ? "pending" : "issue")}>! Corrigir</button><button className={status === "pending" ? "selected pending-button" : ""} onClick={() => update(item.id, "pending")}>○ Pendente</button></div></article>; })}</section>)}</div>
     {!Object.keys(groups).length && <p className="checklist-empty">Nenhum item encontrado.</p>}
   </main>;
 }
