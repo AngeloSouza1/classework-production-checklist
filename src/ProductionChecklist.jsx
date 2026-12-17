@@ -47,6 +47,7 @@ export default function ProductionChecklist() {
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [session, setSession] = useState(null);
   const [authForm, setAuthForm] = useState({ email: "", password: "" });
+  const [authMode, setAuthMode] = useState("sign-in");
   const [authError, setAuthError] = useState("");
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [filter, setFilter] = useState("all");
@@ -118,14 +119,16 @@ export default function ProductionChecklist() {
   async function signIn(event) {
     event.preventDefault();
     setAuthError("");
-    const result = await neon.auth.signIn.email(authForm);
+    const result = authMode === "sign-up"
+      ? await neon.auth.signUp.email({ ...authForm, name: authForm.email.split("@")[0] })
+      : await neon.auth.signIn.email(authForm);
     if (result.error) setAuthError(result.error.message || "Login inválido");
     else setSession(result.data?.session || result.data);
   }
 
   async function signOut() { await neon?.auth.signOut(); setSession(null); }
 
-  if (configured && !session) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>Entrar</h1><p>Use seu usuário Neon para acessar o checklist compartilhado.</p><form onSubmit={signIn}><input type="email" placeholder="E-mail" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} required /><input type="password" placeholder="Senha" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} required /><button type="submit">Entrar</button></form>{authError && <small className="auth-error">{authError}</small>}</section></main>;
+  if (configured && !session) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>{authMode === "sign-up" ? "Criar conta" : "Entrar"}</h1><p>Use seu usuário para acessar o checklist compartilhado.</p><form onSubmit={signIn}><input type="email" autoComplete="email" placeholder="E-mail" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} required /><input type="password" autoComplete={authMode === "sign-up" ? "new-password" : "current-password"} placeholder="Senha" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} required /><button type="submit">{authMode === "sign-up" ? "Criar conta" : "Entrar"}</button></form><button className="auth-switch" type="button" onClick={() => { setAuthMode(authMode === "sign-up" ? "sign-in" : "sign-up"); setAuthError(""); }}>{authMode === "sign-up" ? "Já tenho uma conta" : "Criar uma conta"}</button>{authError && <small className="auth-error">{authError}</small>}</section></main>;
 
   function addCard(event) {
     event.preventDefault();
