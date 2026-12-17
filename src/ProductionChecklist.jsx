@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { configured, neon } from "./neon";
+import "./auth.css";
 
 const STORAGE_KEY = "classework-production-checklist-v1";
 const CUSTOM_ITEMS_KEY = "classework-production-checklist-custom-v1";
@@ -43,10 +45,33 @@ export default function ProductionChecklist() {
   const [showAddCard, setShowAddCard] = useState(false);
   const [newCard, setNewCard] = useState({ label: "", icon: "📌" });
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
+  const [session, setSession] = useState(null);
+  const [authForm, setAuthForm] = useState({ email: "", password: "" });
+  const [authError, setAuthError] = useState("");
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const allItems = [...ITEMS, ...customItems];
+  useEffect(() => {
+    if (!neon) return;
+    neon.auth.getSession().then(({ data }) => setSession(data?.session || data?.user ? data : null)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!neon || !session) return;
+    Promise.all([neon.from("checklist_items").select("*").order("created_at"), neon.from("checklist_status").select("*")]).then(([itemsResult, statusesResult]) => {
+      if (!itemsResult.error) {
+        const nextCustom = (itemsResult.data || []).map((item) => ({ id: item.id, category: item.category, label: item.label, icon: item.icon }));
+        setCustomItems(nextCustom);
+        localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(nextCustom));
+      }
+      if (!statusesResult.error) {
+        const next = { ...statuses };
+        (statusesResult.data || []).forEach((item) => { next[item.item_id] = item.status; });
+        setStatuses(next);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      }
+    }).catch(() => {});
+  }, [session]);
   const categoryIcons = { ...CATEGORY_ICONS, ...Object.fromEntries(customCards.map((card) => [card.label, card.icon])) };
   const groups = useMemo(() => allItems.reduce((result, item) => {
     if (filter !== "all" && (statuses[item.id] || "pending") !== filter) return result;
@@ -64,6 +89,7 @@ export default function ProductionChecklist() {
     const next = { ...statuses, [id]: status };
     setStatuses(next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    if (neon && session) neon.from("checklist_status").upsert({ item_id: id, status, updated_by: session.user?.email || session.user?.id || "user", updated_at: new Date().toISOString() }).then(({ error }) => { if (error) setAuthError("Não foi possível salvar no Neon."); });
   }
 
   function reset() {
@@ -84,9 +110,22 @@ export default function ProductionChecklist() {
     const next = [...customItems, item];
     setCustomItems(next);
     localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(next));
+    if (neon && session) neon.from("checklist_items").insert({ id: item.id, category: item.category, label: item.label, icon: item.icon }).then(({ error }) => { if (error) setAuthError("Não foi possível criar o item no Neon."); });
     setNewItem({ label: "", category: "Produção", icon: "✅" });
     setShowAdd(false);
   }
+
+  async function signIn(event) {
+    event.preventDefault();
+    setAuthError("");
+    const result = await neon.auth.signIn.email(authForm);
+    if (result.error) setAuthError(result.error.message || "Login inválido");
+    else setSession(result.data?.session || result.data);
+  }
+
+  async function signOut() { await neon?.auth.signOut(); setSession(null); }
+
+  if (configured && !session) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>Entrar</h1><p>Use seu usuário Neon para acessar o checklist compartilhado.</p><form onSubmit={signIn}><input type="email" placeholder="E-mail" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} required /><input type="password" placeholder="Senha" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} required /><button type="submit">Entrar</button></form>{authError && <small className="auth-error">{authError}</small>}</section></main>;
 
   function addCard(event) {
     event.preventDefault();
@@ -117,7 +156,7 @@ export default function ProductionChecklist() {
         <h1>Checklist geral do Classework</h1>
         <p>Valide cada fluxo real da aplicação e registre o que foi aprovado ou precisa de correção.</p>
       </div>
-      <div className="checklist-header-actions"><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button></div>
+      <div className="checklist-header-actions">{session && <button className="checklist-reset" onClick={signOut}>Sair</button>}<button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button></div>
     </header>
     <section className="checklist-progress" aria-label={`Progresso: ${progress}%`}>
       <div className="progress-top"><strong>{progress}% validado</strong><span>{counts.validated} de {ITEMS.length} itens aprovados</span></div>
