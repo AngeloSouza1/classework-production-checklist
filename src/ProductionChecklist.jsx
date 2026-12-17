@@ -45,6 +45,7 @@ export default function ProductionChecklist() {
   const [newCard, setNewCard] = useState({ label: "", icon: "📌" });
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
+  const [signedOut, setSignedOut] = useState(false);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const allItems = [...ITEMS, ...customItems];
@@ -111,6 +112,8 @@ export default function ProductionChecklist() {
     setCollapsedCategories((current) => ({ ...current, [category]: !current[category] }));
   }
 
+  if (signedOut) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>Sessão encerrada</h1><p>O acesso é local e utiliza o usuário padrão admin.</p><button onClick={() => setSignedOut(false)}>Entrar como admin</button></section></main>;
+
   return <main className={`production-checklist ${dark ? "dark" : ""}`}>
     <header className="checklist-hero">
       <div>
@@ -118,7 +121,7 @@ export default function ProductionChecklist() {
         <h1>Checklist geral do Classework</h1>
         <p>Valide cada fluxo real da aplicação e registre o que foi aprovado ou precisa de correção.</p>
       </div>
-      <div className="checklist-header-actions"><span className="admin-user">👤 admin</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button></div>
+      <div className="checklist-header-actions"><span className="admin-user">👤 admin</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button><button className="checklist-reset sign-out-button" onClick={() => setSignedOut(true)}>Sair</button></div>
     </header>
     <section className="checklist-progress" aria-label={`Progresso: ${progress}%`}>
       <div className="progress-top"><strong>{progress}% validado</strong><span>{counts.validated} de {ITEMS.length} itens aprovados</span></div>
