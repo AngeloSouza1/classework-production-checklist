@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { configured, loadRemoteState, saveRemoteState } from "./neon";
+import { configured, neon } from "./neon";
 import "./auth.css";
 
 const STORAGE_KEY = "classework-production-checklist-v1";
@@ -46,15 +46,26 @@ export default function ProductionChecklist() {
   const [newCard, setNewCard] = useState({ label: "", icon: "📌" });
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
-  const [signedOut, setSignedOut] = useState(false);
+  const [session, setSession] = useState(null);
+  const [authChecked, setAuthChecked] = useState(!configured);
+  const [authForm, setAuthForm] = useState({ email: "", password: "" });
+  const [authMode, setAuthMode] = useState("sign-in");
+  const [authError, setAuthError] = useState("");
   const [syncState, setSyncState] = useState(configured ? "loading" : "local");
   const [remoteReady, setRemoteReady] = useState(!configured);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const allItems = [...ITEMS, ...customItems];
   useEffect(() => {
-    if (!configured) return;
-    loadRemoteState().then((remote) => {
+    if (!neon) return;
+    neon.auth.getSession().then(({ data }) => setSession(data?.session || data?.user ? data : null)).catch(() => {}).finally(() => setAuthChecked(true));
+  }, []);
+
+  useEffect(() => {
+    if (!neon || !session) return;
+    neon.from("checklist_state").select("data").eq("id", "main").maybeSingle().then(({ data, error }) => {
+      if (error) { console.error(error); setSyncState("error"); return; }
+      const remote = data?.data;
       if (remote) {
         if (remote.statuses) { setStatuses(remote.statuses); localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.statuses)); }
         if (remote.customItems) { setCustomItems(remote.customItems); localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(remote.customItems)); }
@@ -63,16 +74,16 @@ export default function ProductionChecklist() {
       setRemoteReady(true);
       setSyncState("saved");
     }).catch((error) => { console.error(error); setSyncState("error"); });
-  }, []);
+  }, [session]);
 
   useEffect(() => {
-    if (!configured || !remoteReady) return;
+    if (!neon || !session || !remoteReady) return;
     setSyncState("saving");
     const timer = setTimeout(() => {
-      saveRemoteState({ statuses, customItems, customCards }).then(() => setSyncState("saved")).catch((error) => { console.error(error); setSyncState("error"); });
+      neon.from("checklist_state").upsert({ id: "main", data: { statuses, customItems, customCards }, updated_at: new Date().toISOString() }).then(({ error }) => { if (error) console.error(error); setSyncState(error ? "error" : "saved"); }).catch(() => setSyncState("error"));
     }, 400);
     return () => clearTimeout(timer);
-  }, [statuses, customItems, customCards, remoteReady]);
+  }, [statuses, customItems, customCards, remoteReady, session]);
 
   const categoryIcons = { ...CATEGORY_ICONS, ...Object.fromEntries(customCards.map((card) => [card.label, card.icon])) };
   const groups = useMemo(() => allItems.reduce((result, item) => {
@@ -137,7 +148,20 @@ export default function ProductionChecklist() {
     setCollapsedCategories((current) => ({ ...current, [category]: !current[category] }));
   }
 
-  if (signedOut) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>Sessão encerrada</h1><p>O acesso é local e utiliza o usuário padrão admin.</p><button onClick={() => setSignedOut(false)}>Entrar como admin</button></section></main>;
+  async function signIn(event) {
+    event.preventDefault();
+    setAuthError("");
+    const result = authMode === "sign-up"
+      ? await neon.auth.signUp.email({ ...authForm, name: authForm.email.split("@")[0] })
+      : await neon.auth.signIn.email(authForm);
+    if (result.error) setAuthError(result.error.message || "Login inválido");
+    else { setRemoteReady(false); setSyncState("loading"); setSession(result.data?.session || result.data); }
+  }
+
+  async function signOut() { await neon?.auth.signOut(); setSession(null); setRemoteReady(false); }
+
+  if (configured && !authChecked) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p>Carregando…</p></section></main>;
+  if (configured && !session) return <main className={`production-checklist auth-screen ${dark ? "dark" : ""}`}><section className="auth-card"><p className="eyebrow">CHECKLIST DE HOMOLOGAÇÃO</p><h1>{authMode === "sign-up" ? "Criar conta" : "Entrar"}</h1><p>Use seu usuário para acessar o checklist compartilhado.</p><form onSubmit={signIn}><input type="email" autoComplete="email" placeholder="E-mail" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} required /><input type="password" autoComplete={authMode === "sign-up" ? "new-password" : "current-password"} placeholder="Senha" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} required /><button type="submit">{authMode === "sign-up" ? "Criar conta" : "Entrar"}</button></form><button className="auth-switch" type="button" onClick={() => { setAuthMode(authMode === "sign-up" ? "sign-in" : "sign-up"); setAuthError(""); }}>{authMode === "sign-up" ? "Já tenho uma conta" : "Criar uma conta"}</button>{authError && <small className="auth-error">{authError}</small>}</section></main>;
 
   return <main className={`production-checklist ${dark ? "dark" : ""}`}>
     <header className="checklist-hero">
@@ -146,7 +170,7 @@ export default function ProductionChecklist() {
         <h1>Checklist geral do Classework</h1>
         <p>Valide cada fluxo real da aplicação e registre o que foi aprovado ou precisa de correção.</p>
       </div>
-      <div className="checklist-header-actions"><span className="admin-user">👤 admin</span><span className="admin-user" title="Estado da sincronização com o Neon">{{ local: "💾 Só local", loading: "⏳ Carregando…", saving: "⏳ Salvando…", saved: "☁️ Salvo", error: "⚠️ Falha ao salvar no Neon" }[syncState]}</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button><button className="checklist-reset sign-out-button" onClick={() => setSignedOut(true)}>Sair</button></div>
+      <div className="checklist-header-actions"><span className="admin-user">👤 {session?.user?.email || "local"}</span><span className="admin-user" title="Estado da sincronização com o Neon">{{ local: "💾 Só local", loading: "⏳ Carregando…", saving: "⏳ Salvando…", saved: "☁️ Salvo", error: "⚠️ Falha ao salvar no Neon" }[syncState]}</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button><button className="checklist-reset sign-out-button" onClick={signOut}>Sair</button></div>
     </header>
     <section className="checklist-progress" aria-label={`Progresso: ${progress}%`}>
       <div className="progress-top"><strong>{progress}% validado</strong><span>{counts.validated} de {ITEMS.length} itens aprovados</span></div>
