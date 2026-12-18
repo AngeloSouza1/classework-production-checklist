@@ -63,9 +63,9 @@ export default function ProductionChecklist() {
 
   useEffect(() => {
     if (!neon || !session) return;
-    neon.from("checklist_state").select("data").eq("id", "main").maybeSingle().then(({ data, error }) => {
-      if (error) { console.error(error); setSyncState("error"); return; }
-      const remote = data?.data;
+    neon.from("checklist_state").select("data").eq("id", "main").then(({ data, error }) => {
+      if (error) { console.error("Neon load:", error.code, error.message, error.details, error.hint); setSyncState("error"); return; }
+      const remote = data?.[0]?.data;
       if (remote) {
         if (remote.statuses) { setStatuses(remote.statuses); localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.statuses)); }
         if (remote.customItems) { setCustomItems(remote.customItems); localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(remote.customItems)); }
@@ -80,7 +80,7 @@ export default function ProductionChecklist() {
     if (!neon || !session || !remoteReady) return;
     setSyncState("saving");
     const timer = setTimeout(() => {
-      neon.from("checklist_state").upsert({ id: "main", data: { statuses, customItems, customCards }, updated_at: new Date().toISOString() }).then(({ error }) => { if (error) console.error(error); setSyncState(error ? "error" : "saved"); }).catch(() => setSyncState("error"));
+      neon.from("checklist_state").upsert({ id: "main", data: { statuses, customItems, customCards }, updated_at: new Date().toISOString() }).then(({ error }) => { if (error) console.error("Neon save:", error.code, error.message, error.details, error.hint); setSyncState(error ? "error" : "saved"); }).catch(() => setSyncState("error"));
     }, 400);
     return () => clearTimeout(timer);
   }, [statuses, customItems, customCards, remoteReady, session]);
