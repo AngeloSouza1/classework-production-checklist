@@ -151,11 +151,15 @@ export default function ProductionChecklist() {
   async function signIn(event) {
     event.preventDefault();
     setAuthError("");
-    const result = authMode === "sign-up"
-      ? await neon.auth.signUp.email({ ...authForm, name: authForm.email.split("@")[0] })
-      : await neon.auth.signIn.email(authForm);
-    if (result.error) setAuthError(result.error.message || "Login inválido");
-    else { setRemoteReady(false); setSyncState("loading"); setSession(result.data?.session || result.data); }
+    try {
+      const result = authMode === "sign-up"
+        ? await neon.auth.signUp.email({ ...authForm, name: authForm.email.split("@")[0] })
+        : await neon.auth.signIn.email(authForm);
+      if (result.error) setAuthError(result.error.message || "Login inválido");
+      else { setRemoteReady(false); setSyncState("loading"); setSession(result.data?.session || result.data); }
+    } catch (error) {
+      setAuthError(error?.message || "Não foi possível entrar");
+    }
   }
 
   async function signOut() { await neon?.auth.signOut(); setSession(null); setRemoteReady(false); }
