@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { neon } from "./neon";
 import "./auth.css";
 
 const STORAGE_KEY = "classework-production-checklist-v1";
@@ -46,9 +47,35 @@ export default function ProductionChecklist() {
   const [newItem, setNewItem] = useState({ label: "", category: "Produção", icon: "✅" });
   const [dark, setDark] = useState(() => localStorage.getItem("classework-checklist-theme") === "dark");
   const [signedOut, setSignedOut] = useState(false);
+  const [syncState, setSyncState] = useState(neon ? "loading" : "local");
+  const [remoteReady, setRemoteReady] = useState(!neon);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const allItems = [...ITEMS, ...customItems];
+  useEffect(() => {
+    if (!neon) return;
+    neon.from("checklist_state").select("data").eq("id", "main").maybeSingle().then(({ data, error }) => {
+      if (error) { setSyncState("error"); return; }
+      if (data?.data) {
+        const remote = data.data;
+        if (remote.statuses) { setStatuses(remote.statuses); localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.statuses)); }
+        if (remote.customItems) { setCustomItems(remote.customItems); localStorage.setItem(CUSTOM_ITEMS_KEY, JSON.stringify(remote.customItems)); }
+        if (remote.customCards) { setCustomCards(remote.customCards); localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(remote.customCards)); }
+      }
+      setRemoteReady(true);
+      setSyncState("saved");
+    }).catch(() => setSyncState("error"));
+  }, []);
+
+  useEffect(() => {
+    if (!neon || !remoteReady) return;
+    setSyncState("saving");
+    const timer = setTimeout(() => {
+      neon.from("checklist_state").upsert({ id: "main", data: { statuses, customItems, customCards }, updated_at: new Date().toISOString() }).then(({ error }) => setSyncState(error ? "error" : "saved")).catch(() => setSyncState("error"));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [statuses, customItems, customCards, remoteReady]);
+
   const categoryIcons = { ...CATEGORY_ICONS, ...Object.fromEntries(customCards.map((card) => [card.label, card.icon])) };
   const groups = useMemo(() => allItems.reduce((result, item) => {
     if (filter !== "all" && (statuses[item.id] || "pending") !== filter) return result;
@@ -121,7 +148,7 @@ export default function ProductionChecklist() {
         <h1>Checklist geral do Classework</h1>
         <p>Valide cada fluxo real da aplicação e registre o que foi aprovado ou precisa de correção.</p>
       </div>
-      <div className="checklist-header-actions"><span className="admin-user">👤 admin</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button><button className="checklist-reset sign-out-button" onClick={() => setSignedOut(true)}>Sair</button></div>
+      <div className="checklist-header-actions"><span className="admin-user">👤 admin</span><span className="admin-user" title="Estado da sincronização com o Neon">{{ local: "💾 Só local", loading: "⏳ Carregando…", saving: "⏳ Salvando…", saved: "☁️ Salvo", error: "⚠️ Falha ao salvar no Neon" }[syncState]}</span><button className="theme-toggle" onClick={toggleTheme} aria-label="Alternar modo escuro">{dark ? "☀️ Modo claro" : "🌙 Modo escuro"}</button><button className="checklist-reset" onClick={reset}>Limpar progresso</button><button className="checklist-reset sign-out-button" onClick={() => setSignedOut(true)}>Sair</button></div>
     </header>
     <section className="checklist-progress" aria-label={`Progresso: ${progress}%`}>
       <div className="progress-top"><strong>{progress}% validado</strong><span>{counts.validated} de {ITEMS.length} itens aprovados</span></div>
